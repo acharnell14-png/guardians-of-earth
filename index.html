@@ -149,7 +149,7 @@
     dash(){ noise(0.16,0.09,1600); }
   };
   // ---------- state ----------
-  const GAME_VERSION = '1.0.0';
+  const GAME_VERSION = '1.2.0';
   const g = {
     state:'menu', time:0, cx:0, cy:0, earthR:90, earthHp:100, earthMax:100, earthFlash:0,
     score:0, cores:0, wave:0, repairs:0, hero:null, boss:null,
@@ -480,6 +480,20 @@
       for (let i=0;i<5;i++){ const a=t*0.9+i/5*TAU; ctx.fillStyle=hexA('#ff9f43',0.5); ctx.beginPath(); ctx.arc(Math.cos(a)*b.r*1.1,Math.sin(a)*b.r*0.75,4.5,0,TAU); ctx.fill(); }
       ctx.strokeStyle='rgba(255,159,67,0.5)'; ctx.beginPath(); ctx.arc(0,0,b.r*0.95,0,TAU); ctx.stroke();
       glow('#ffd9a8',0,0,b.r*0.9,0.35);
+    } else if (b.kind === 'phantom'){
+      const cloak = b.cloak||0;
+      ctx.globalAlpha = 0.45 + (1-cloak)*0.55;
+      ctx.beginPath();
+      for (let i=0;i<3;i++){ const a=-Math.PI/2 + i*TAU/3, px=Math.cos(a)*b.r*0.95, py=Math.sin(a)*b.r*0.95; if(i) ctx.lineTo(px,py); else ctx.moveTo(px,py); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle='rgba(122,240,255,'+(0.35+cloak*0.45)+')'; ctx.lineWidth=1.5;
+      for (let i=0;i<2;i++){ ctx.save(); ctx.rotate(t*(1.2+i*0.5)); ctx.beginPath(); ctx.ellipse(0,0,b.r*(1.0+i*0.25), b.r*0.32,0,0,TAU); ctx.stroke(); ctx.restore(); }
+      ctx.save(); ctx.rotate(t*2.4);
+      for (let i=0;i<4;i++){ const a=i*TAU/4; ctx.fillStyle='rgba(200,255,255,0.8)'; ctx.fillRect(Math.cos(a)*b.r*0.9-2,Math.sin(a)*b.r*0.9-2,4,4); }
+      ctx.restore();
+      glow('#e6ffff',0,0,18,0.6+cloak*0.4); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(0,0,3.5,0,TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+      if (cloak>0.05){ ctx.strokeStyle='rgba(122,240,255,'+(cloak*0.7)+')'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(0,0,b.r*1.6*(1-cloak*0.3),0,TAU); ctx.stroke(); }
     } else {
       ctx.beginPath();
       for (let i=0;i<8;i++){ const a=i/8*TAU, rr2=b.r*(i%2?0.6:0.95), px=Math.cos(a)*rr2, py=Math.sin(a)*rr2; if(i) ctx.lineTo(px,py); else ctx.moveTo(px,py); }
@@ -507,8 +521,8 @@
     g.hero = newHero(); startWave(1);
   }
   function bossKindFor(wave){
-    const kinds = ['oblivion','hive','graviton','tyrant'];
-    return kinds[(((Math.floor(wave/5)-1)%4)+4)%4];
+    const kinds = ['oblivion','hive','graviton','tyrant','phantom'];
+    return kinds[(((Math.floor(wave/5)-1)%kinds.length)+kinds.length)%kinds.length];
   }
   function startWave(n){
     g.wave = n; g.waveState = 'spawning'; g.spawnQueue = [];
@@ -661,9 +675,8 @@
       if (!hit && g.boss){
         const bo = g.boss;
         if ((bo.x-b.x)**2+(bo.y-b.y)**2 < (bo.r+b.r)**2){
-          bo.hp -= b.dmg; bo.flash = 1;
-          spawnBurst(b.x,b.y,'#9ff0ff',4,80,1.5); hit = true;
-          if (bo.hp<=0) killBoss();
+          if (bo.kind==='phantom' && bo.cloak>0.45){ spawnBurst(b.x,b.y,'#7af0ff',2,40,0.8); hit = true; }
+          else { bo.hp -= b.dmg; bo.flash = 1; spawnBurst(b.x,b.y,'#9ff0ff',4,80,1.5); hit = true; if (bo.hp<=0) killBoss(); }
         }
       }
       if (hit) g.bullets.splice(i,1);
@@ -724,7 +737,8 @@
     oblivion:{ name:'OBLIVION', color:'#b06bff', hp:560, r:40 },
     hive:{ name:'HIVE QUEEN', color:'#4dff9e', hp:660, r:44 },
     graviton:{ name:'GRAVITON', color:'#ff9f43', hp:740, r:40 },
-    tyrant:{ name:'CRIMSON TYRANT', color:'#ff4d6d', hp:860, r:42 }
+    tyrant:{ name:'CRIMSON TYRANT', color:'#ff4d6d', hp:860, r:42 },
+    phantom:{ name:'PHANTOM SERAPH', color:'#7af0ff', hp:780, r:38 }
   };
   function spawnBoss(kind){
     const info = BOSS_INFO[kind] || BOSS_INFO.oblivion;
@@ -732,7 +746,7 @@
     g.boss = { kind, name:info.name, color:info.color, x:g.cx+orbit, y:g.cy, orbit,
       ang:0, hp:Math.round(info.hp*(1+Math.max(0,g.wave-5)*0.13)), maxHp:0,
       r:info.r, t:0, flash:0, fireCd:1.6, ringCd:3.2, spawnCd:4, dashCd:5,
-      telegraph:0, dashT:0, dashAng:0, dvx:0, dvy:0 };
+      telegraph:0, dashT:0, dashAng:0, dvx:0, dvy:0, blinkCd:2.8, cloak:0 };
     g.boss.maxHp = g.boss.hp;
     banner(info.name,'VILLAIN ENGAGED');
   }
@@ -759,6 +773,7 @@
       b.y = lerp(b.y, g.cy+Math.sin(b.ang)*b.orbit, Math.min(1,dt*1.6));
     }
     b.fireCd -= dt; b.ringCd -= dt; b.spawnCd -= dt; b.dashCd -= dt;
+    if (b.kind === 'phantom') b.blinkCd -= dt;
     if (b.kind === 'oblivion'){
       if (b.ringCd<=0){ for (let i=0;i<14;i++) shootE(b.x,b.y,i/14*TAU,170,6,'#b06bff',8,0); b.ringCd = 3.4; }
       if (b.fireCd<=0 && h){ const a = Math.atan2(h.y-b.y,h.x-b.x); for (const o of [-0.22,0,0.22]) shootE(b.x,b.y,a+o,330,5,'#d8c2ff',9,0); b.fireCd = 1.9; }
@@ -775,6 +790,18 @@
     } else if (b.kind === 'graviton'){
       if (b.fireCd<=0 && h){ const a = Math.atan2(h.y-b.y,h.x-b.x); for (let i=-1;i<=1;i++) shootE(b.x,b.y,a+i*0.35,150,9,'#ffb066',10,0,2.4); b.fireCd = 2.8; }
       if (b.ringCd<=0){ for (let i=0;i<10;i++) shootE(b.x,b.y,i/10*TAU+b.t*0.3,120,7,'#ff9f43',8,0); b.ringCd = 6; }
+    } else if (b.kind === 'phantom'){
+      if (b.blinkCd<=0){
+        const oldX=b.x, oldY=b.y;
+        b.ang += rand(-1.4,1.4);
+        b.x = g.cx+Math.cos(b.ang)*b.orbit; b.y = g.cy+Math.sin(b.ang)*b.orbit;
+        spawnRing(oldX,oldY,'#7af0ff',52); spawnBurst(oldX,oldY,'#cfffff',18,260,1.8);
+        spawnRing(b.x,b.y,'#ffffff',38); spawnBurst(b.x,b.y,'#7af0ff',14,200,1.6);
+        b.cloak = 1.0; b.blinkCd = 2.2 + Math.random()*1.2; sfx.core();
+      }
+      if (b.fireCd<=0){ const aim = h ? Math.atan2(h.y-b.y,h.x-b.x) : b.t; for (let i=-2;i<=2;i++) shootE(b.x,b.y,aim+i*0.11,360,5,'#b8fbff',8,0); b.fireCd = 1.5; }
+      if (b.ringCd<=0){ for (let i=0;i<10;i++) shootE(b.x,b.y,i/10*TAU+b.t*0.5,140,5,'#7af0ff',7,0); b.ringCd = 3.6; }
+      b.cloak = Math.max(0, b.cloak-dt*0.9);
     } else {
       if (b.dashCd<=0 && b.telegraph<=0 && b.dashT<=0 && h){ b.telegraph = 0.75; b.dashAng = Math.atan2(h.y-b.y,h.x-b.x); b.dashCd = 5.5; }
       if (b.fireCd<=0){ for (let i=0;i<8;i++) shootE(b.x,b.y,i/8*TAU+b.t,190,6,'#ff4d6d',9,0); b.fireCd = 2.6; }
@@ -783,6 +810,8 @@
       damageHero(18); const a = Math.atan2(h.y-b.y,h.x-b.x);
       h.vx = Math.cos(a)*420; h.vy = Math.sin(a)*420;
     }
+    if (Math.hypot(b.x-g.cx,b.y-g.cy) < b.r + g.earthR){ damageEarth(18); b.hp -= 60; spawnBurst(b.x,b.y,b.color,14,220,2.4); b.x = g.cx + Math.cos(b.ang)*b.orbit; b.y = g.cy + Math.sin(b.ang)*b.orbit; }
+    if (b.hp<=0) killBoss();
   }
   function updateDrones(dt){
     const h = g.hero, s = heroStats();
