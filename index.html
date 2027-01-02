@@ -149,7 +149,7 @@
     dash(){ noise(0.16,0.09,1600); }
   };
   // ---------- state ----------
-  const GAME_VERSION = '1.2.0';
+  const GAME_VERSION = '1.3.0';
   const g = {
     state:'menu', time:0, cx:0, cy:0, earthR:90, earthHp:100, earthMax:100, earthFlash:0,
     score:0, cores:0, wave:0, repairs:0, hero:null, boss:null,
@@ -518,6 +518,7 @@
     g.earthHp = 100; g.earthMax = 100; g.up = {dmg:0,rate:0,hp:0,drone:0};
     g.enemies.length = 0; g.bullets.length = 0; g.eBullets.length = 0; g.parts.length = 0;
     g.pickups.length = 0; g.drones.length = 0; g.boss = null; g.hitFlash = 0;
+    g.combo = 0; g.comboT = 0; g.comboMult = 1; g.bestComboRun = 0;
     g.hero = newHero(); startWave(1);
   }
   function bossKindFor(wave){
@@ -721,13 +722,28 @@
   }
   function heroDown(){
     const h = g.hero; h.hp = 0; h.downT = 3; h.vx = h.vy = 0; h.dashT = 0;
+    g.combo = 0; g.comboMult = 1; g.comboT = 0;
     spawnBurst(h.x,h.y,'#ff5d7a',42,320,3); spawnRing(h.x,h.y,'#ff5d7a',44);
     g.shake = 16; sfx.boom(); banner('GUARDIAN DOWN','RESPAWNING IN 3');
+  }
+  function addCombo(){
+    g.combo++; g.comboT = 2.6;
+    const m = g.combo>=20?4:g.combo>=10?3:g.combo>=5?2:1;
+    if (m !== g.comboMult){ g.comboMult = m; banner('COMBO x'+m, g.combo+' KILLS'); sfx.unlock(); }
+    g.bestComboRun = Math.max(g.bestComboRun||0, g.combo);
+  }
+  function updateCombo(dt){
+    if (g.combo>0){
+      g.comboT -= dt;
+      if (g.comboT<=0){ g.combo = 0; g.comboMult = 1; g.comboT = 0; }
+    }
   }
   function killEnemy(idx){
     const e = g.enemies[idx]; if (!e) return;
     const pb = ENEMY_TYPES[e.type];
-    g.score += pb.score; g.cores += pb.cores;
+    addCombo();
+    const mult = g.comboMult || 1;
+    g.score += pb.score * mult; g.cores += pb.cores * (mult>1? (mult>=3?2:1) : 1);
     spawnBurst(e.x,e.y,pb.color,18,240,2.6); spawnRing(e.x,e.y,pb.color,e.r*1.6);
     g.shake = Math.max(g.shake,4); sfx.boom();
     if (Math.random()<0.17) g.pickups.push({x:e.x,y:e.y,vx:rand(-40,40),vy:rand(-40,40),type:Math.random()<0.7?'health':'shield',seed:Math.random()*10,life:12});
@@ -752,9 +768,10 @@
   }
   function killBoss(){
     const b = g.boss; if (!b) return;
+    addCombo();
     spawnBurst(b.x,b.y,b.color,90,480,4); spawnRing(b.x,b.y,'#ffffff',110);
-    const bonus = 500+g.wave*25;
-    g.score += bonus; g.cores += 10; g.shake = 22;
+    const bonus = (500+g.wave*25) * (g.comboMult||1);
+    g.score += bonus; g.cores += 10 + (g.comboMult>1?g.comboMult:0); g.shake = 22;
     for (let i=0;i<3;i++) g.pickups.push({x:b.x+rand(-40,40),y:b.y+rand(-40,40),vx:rand(-60,60),vy:rand(-60,60),type:i?'health':'shield',seed:Math.random()*10,life:20});
     sfx.boom(); banner('VILLAIN DOWN','+'+bonus+' SCORE');
     g.boss = null;
@@ -901,7 +918,7 @@
     if (g.bannerT>0) g.bannerT -= dt;
     if (g.state==='play'){
       updateWave(dt); updateHero(dt); updateEnemies(dt); updateBoss(dt);
-      updateBullets(dt); updateEBullets(dt); updateDrones(dt); updatePickups(dt);
+      updateBullets(dt); updateEBullets(dt); updateDrones(dt); updatePickups(dt); updateCombo(dt);
     }
     updateParts(dt);
   }
@@ -947,8 +964,10 @@
     ctx.restore();
 
     const rw = 156;
+    const comboOn = (g.comboMult||1) > 1;
+    const rh = comboOn ? 96 : 68;
     ctx.save();
-    rr(W-rw-16,16,rw,68,12); ctx.fillStyle = 'rgba(6,12,24,0.62)'; ctx.fill();
+    rr(W-rw-16,16,rw,rh,12); ctx.fillStyle = 'rgba(6,12,24,0.62)'; ctx.fill();
     ctx.strokeStyle = 'rgba(120,180,240,0.16)'; ctx.stroke();
     ctx.textAlign = 'left'; ctx.fillStyle = '#8fb2d6'; ctx.font = '700 10px "Segoe UI",sans-serif';
     ctx.fillText('SCORE',W-rw,38);
@@ -957,6 +976,15 @@
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffd166'; ctx.font = '800 13px "Segoe UI",sans-serif';
     ctx.fillText('◆ '+g.cores,W-28,62);
+    if (comboOn){
+      ctx.textAlign = 'left';
+      const cc = g.comboMult>=4?'#ff6bd6':g.comboMult>=3?'#7af0ff':'#7dff9a';
+      ctx.fillStyle = cc; ctx.font = '900 13px "Segoe UI",sans-serif';
+      ctx.fillText('COMBO x'+g.comboMult,W-rw,82);
+      ctx.fillStyle = 'rgba(180,220,255,0.75)'; ctx.font = '700 9px "Segoe UI",sans-serif';
+      ctx.fillText(g.combo+' HITS  '+(g.comboT||0).toFixed(1)+'s',W-rw,94);
+      bar(W-rw,100,rw-28,4,clamp((g.comboT||0)/2.6,0,1),cc);
+    }
     ctx.restore();
 
     ctx.save(); ctx.textAlign = 'center';
@@ -1209,17 +1237,17 @@
     ctx.shadowBlur = 0;
     ctx.fillStyle = '#8fb2d6'; ctx.font = '600 11px "Segoe UI",sans-serif';
     spaced('THE INVASION BROKE THROUGH',W/2,y+82,2);
-    const stats = [['WAVE',g.wave],['SCORE',g.score],['CORES',g.cores]];
+    const stats = [['WAVE',g.wave],['SCORE',g.score],['CORES',g.cores],['BEST COMBO', (g.bestComboRun||0)+'x']];
     stats.forEach((s,i)=>{
-      const sx = x+w*(0.22+i*0.28);
+      const sx = x+w*(0.16+i*0.23);
       ctx.fillStyle = '#8fb2d6'; ctx.font = '700 9px "Segoe UI",sans-serif';
       ctx.fillText(s[0],sx,y+126);
-      ctx.fillStyle = i===0?'#ff8fa3':i===1?'#eafcff':'#ffd166';
-      ctx.font = '900 22px "Segoe UI",sans-serif';
+      ctx.fillStyle = i===0?'#ff8fa3':i===1?'#eafcff':i===2?'#ffd166':'#7af0ff';
+      ctx.font = '900 '+(i===3?20:22)+'px "Segoe UI",sans-serif';
       ctx.fillText(String(s[1]),sx,y+152);
     });
     ctx.fillStyle = 'rgba(160,195,225,0.5)'; ctx.font = '600 10px "Segoe UI",sans-serif';
-    ctx.fillText('BEST WAVE '+save.bestWave+'   ·   BEST SCORE '+save.bestScore,W/2,y+178);
+    ctx.fillText('BEST WAVE '+save.bestWave+'  /  BEST SCORE '+save.bestScore+'  /  BEST COMBO '+(g.bestComboRun||0)+'x',W/2,y+178);
     g.overRects = [];
     const bw = (w-64)/3, bh = 46, by = y+h-62;
     [['retry','RETRY'],['shop','SHOP'],['menu','MENU']].forEach((it,i)=>{
